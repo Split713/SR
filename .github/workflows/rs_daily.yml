@@ -1,0 +1,67 @@
+name: Daily RS Ratings
+
+# Runs Fred6725's relative-strength program on GitHub's servers and saves the CSVs
+# in this repository's "output" folder (output/rs_stocks.csv, output/rs_industries.csv...).
+#
+# Timing: the program uses prices up to the day BEFORE the run date (UTC). So a run
+# after midnight UTC (Tue-Sat) captures the previous US session's close.
+# 02:17 UTC = 03:17 Paris in winter. GitHub may start it a few hours late - that's fine.
+
+on:
+  schedule:
+    - cron: '17 2 * * 2-6'      # Tue-Sat 02:17 UTC -> Mon-Fri closes
+  workflow_dispatch:              # "Run workflow" button in the Actions tab
+
+permissions:
+  contents: write                 # needed to commit the CSVs back to this repo
+
+concurrency:
+  group: rs-daily
+  cancel-in-progress: false
+
+jobs:
+  rs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run relative strength calculation
+        run: python relative-strength.py true
+
+      - name: Check the result looks complete
+        run: |
+          rows=$(($(wc -l < output/rs_stocks.csv) - 1))
+          echo "rs_stocks.csv has $rows stocks"
+          if [ "$rows" -lt 4000 ]; then
+            echo "::error::Only $rows stocks - Yahoo probably throttled this run. Not saving it."
+            exit 1
+          fi
+
+      - name: Commit results
+        run: |
+          git config user.email "action@github.com"
+          git config user.name "GitHub Action"
+          git add -f output/rs_stocks.csv output/rs_industries.csv output/rs_stocks_1.csv output/rs_stocks_2.csv
+          [ -f output/RSRATING.csv ] && git add -f output/RSRATING.csv
+          git add data_persist/ticker_info.json
+          if git diff --staged --quiet; then
+            echo "Nothing new to commit."
+          else
+            git commit -m "RS Ratings update $(date -u +'%Y-%m-%d')"
+            git pull --rebase
+            git push
+          fi
