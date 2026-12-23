@@ -50,6 +50,6 @@ jobs:
             echo "Nothing new to commit."
           else
             git commit -m "Backfill $(date -u +'%Y-%m-%d')"
-            git pull --rebase
+            git pull --rebase --autostash
             git push
           fi
