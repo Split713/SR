@@ -1,0 +1,55 @@
+name: Backfill missing days
+
+# Manual only: Actions tab -> "Backfill missing days" -> Run workflow -> paste the dates.
+# Recomputes the RS files for past trading days into backfill/YYYY-MM-DD/.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dates:
+        description: 'Trading days to rebuild, comma-separated (YYYY-MM-DD)'
+        required: true
+        default: '2026-08-14,2026-08-19,2026-08-24,2026-11-11,2026-11-12,2026-11-13,2026-11-17,2026-12-10,2026-12-11,2026-12-14,2026-12-15,2026-12-16,2026-12-17,2026-12-18'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rs-daily              # never at the same time as the daily run
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Rebuild the requested days
+        run: python backfill.py "${{ github.event.inputs.dates }}"
+
+      - name: Commit results
+        run: |
+          git config user.email "action@github.com"
+          git config user.name "GitHub Action"
+          git add -f backfill/
+          if git diff --staged --quiet; then
+            echo "Nothing new to commit."
+          else
+            git commit -m "Backfill $(date -u +'%Y-%m-%d')"
+            git pull --rebase
+            git push
+          fi
